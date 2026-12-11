@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -40,6 +41,7 @@ class Track {
     required this.title,
     required this.artist,
     required this.album,
+    required this.albumId,
     required this.durationMs,
     required this.dateAddedMs,
   });
@@ -49,6 +51,7 @@ class Track {
   final String title;
   final String artist;
   final String album;
+  final String albumId;
   final int durationMs;
   final int dateAddedMs;
 
@@ -60,6 +63,7 @@ class Track {
             : (map['displayName']?.toString() ?? 'Unknown track'),
         artist: map['artist']?.toString() ?? 'Unknown artist',
         album: map['album']?.toString() ?? 'Unknown album',
+        albumId: map['albumId']?.toString() ?? '',
         durationMs: (map['durationMs'] as num?)?.toInt() ?? 0,
         dateAddedMs: (map['dateAddedMs'] as num?)?.toInt() ?? 0,
       );
@@ -99,14 +103,34 @@ class PlayerPage extends StatefulWidget {
 }
 
 class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
-  final AudioPlayer _player = AudioPlayer();
+  final AndroidEqualizer _equalizer = AndroidEqualizer();
+  final AndroidLoudnessEnhancer _loudnessEnhancer = AndroidLoudnessEnhancer();
+  late final AudioPlayer _player = AudioPlayer(
+    audioPipeline: AudioPipeline(
+      androidAudioEffects: [_equalizer, _loudnessEnhancer],
+    ),
+  );
   final List<Track> _tracks = [];
   final List<MusicPlaylist> _playlists = [];
   final Set<String> _favorites = {};
   final Set<String> _selectedPlaylists = {};
   final Map<String, int> _playCounts = {};
   final Map<String, int> _recentPlays = {};
+  final Map<String, Future<Uint8List?>> _artworkCache = {};
+  final TextEditingController _searchController = TextEditingController();
   List<Track> _queue = [];
+  AndroidEqualizerParameters? _equalizerParameters;
+  List<double> _bandGains = [];
+  bool _soundReady = false;
+  bool _equalizerEnabled = true;
+  bool _loudnessEnabled = false;
+  bool _skipSilenceEnabled = false;
+  double _loudnessGain = 3;
+  double _appVolume = 1;
+  double _playbackSpeed = 1;
+  String _equalizerPreset = 'Flat';
+  bool _searchOpen = false;
+  String _searchQuery = '';
   StreamSubscription<int?>? _indexSubscription;
   StreamSubscription<dynamic>? _changeSubscription;
   Timer? _refreshTimer;
@@ -119,6 +143,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Track? get _currentTrack =>
       _queue.isEmpty ? null : _queue[_currentIndex.clamp(0, _queue.length - 1)];
+
+  List<Track> get _visibleTracks {
+    final query = _searchQuery.trim().toLowerCase();
+    if (query.isEmpty) return _tracks;
+    return _tracks.where((track) =>
+      track.title.toLowerCase().contains(query) ||
+      track.artist.toLowerCase().contains(query) ||
+      track.album.toLowerCase().contains(query)
+    ).toList();
+  }
 
   @override
   void initState() {
@@ -141,6 +175,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _refreshTimer?.cancel();
     _changeSubscription?.cancel();
     _indexSubscription?.cancel();
+    _searchController.dispose();
     _player.dispose();
     super.dispose();
   }
@@ -158,9 +193,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final rawCounts = prefs.getString('playCounts');
     final rawRecent = prefs.getString('recentPlays');
     final rawPlaylists = prefs.getString('playlists');
+    final rawBandGains = prefs.getString('equalizerGains');
     if (!mounted) return;
     setState(() {
       _favorites.addAll(savedFavorites);
+      _equalizerEnabled = prefs.getBool('equalizerEnabled') ?? true;
+      _loudnessEnabled = prefs.getBool('loudnessEnabled') ?? false;
+      _skipSilenceEnabled = prefs.getBool('skipSilenceEnabled') ?? false;
+      _loudnessGain = prefs.getDouble('loudnessGain') ?? 3;
+      _appVolume = prefs.getDouble('appVolume') ?? 1;
+      _playbackSpeed = prefs.getDouble('playbackSpeed') ?? 1;
+      _equalizerPreset = prefs.getString('equalizerPreset') ?? 'Flat';
+      if (rawBandGains != null) {
+        _bandGains = (jsonDecode(rawBandGains) as List<dynamic>)
+            .map((value) => (value as num).toDouble()).toList();
+      }
       if (rawCounts != null) {
         final decoded = jsonDecode(rawCounts) as Map<String, dynamic>;
         _playCounts.addAll(decoded.map((key, value) => MapEntry(key, (value as num).toInt())));
@@ -246,6 +293,208 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     await prefs.setString('recentPlays', jsonEncode(_recentPlays));
   }
 
+  Future<void> _saveSoundSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('equalizerEnabled', _equalizerEnabled);
+    await prefs.setBool('loudnessEnabled', _loudnessEnabled);
+    await prefs.setBool('skipSilenceEnabled', _skipSilenceEnabled);
+    await prefs.setDouble('loudnessGain', _loudnessGain);
+    await prefs.setDouble('appVolume', _appVolume);
+    await prefs.setDouble('playbackSpeed', _playbackSpeed);
+    await prefs.setString('equalizerPreset', _equalizerPreset);
+    await prefs.setString('equalizerGains', jsonEncode(_bandGains));
+  }
+
+  Future<void> _prepareSoundSettings() async {
+    if (_soundReady) return;
+    try {
+      final parameters = await _equalizer.parameters;
+      final savedGains = _bandGains;
+      final gains = List<double>.generate(
+        parameters.bands.length,
+        (index) => index < savedGains.length
+            ? savedGains[index].clamp(parameters.minDecibels, parameters.maxDecibels).toDouble()
+            : 0,
+      );
+      await _equalizer.setEnabled(_equalizerEnabled);
+      for (var index = 0; index < parameters.bands.length; index++) {
+        await parameters.bands[index].setGain(gains[index]);
+      }
+      await _loudnessEnhancer.setTargetGain(_loudnessGain);
+      await _loudnessEnhancer.setEnabled(_loudnessEnabled);
+      await _player.setVolume(_appVolume);
+      await _player.setSpeed(_playbackSpeed);
+      await _player.setSkipSilenceEnabled(_skipSilenceEnabled);
+      _equalizerParameters = parameters;
+      _bandGains = gains;
+      _soundReady = true;
+      if (mounted) setState(() {});
+    } catch (_) {
+      // The playback engine reports unavailable effects on unsupported devices.
+    }
+  }
+
+  Future<void> _setEqualizerEnabled(bool enabled) async {
+    setState(() => _equalizerEnabled = enabled);
+    await _equalizer.setEnabled(enabled);
+    await _saveSoundSettings();
+  }
+
+  Future<void> _setLoudnessEnabled(bool enabled) async {
+    setState(() => _loudnessEnabled = enabled);
+    await _loudnessEnhancer.setEnabled(enabled);
+    await _saveSoundSettings();
+  }
+
+  Future<void> _setLoudnessGain(double gain) async {
+    setState(() => _loudnessGain = gain);
+    await _loudnessEnhancer.setTargetGain(gain);
+    await _saveSoundSettings();
+  }
+
+  Future<void> _setBandGain(int index, double gain) async {
+    final parameters = _equalizerParameters;
+    if (parameters == null || index >= parameters.bands.length) return;
+    final next = gain.clamp(parameters.minDecibels, parameters.maxDecibels).toDouble();
+    setState(() {
+      _bandGains[index] = next;
+      _equalizerPreset = 'Custom';
+    });
+    await parameters.bands[index].setGain(next);
+    await _saveSoundSettings();
+  }
+
+  Future<void> _applyEqualizerPreset(String preset) async {
+    final parameters = _equalizerParameters;
+    if (parameters == null) return;
+    final gains = parameters.bands.map((band) {
+      final hz = band.centerFrequency;
+      switch (preset) {
+        case 'Bass':
+          return hz < 250 ? 5.0 : (hz < 600 ? 2.5 : 0.0);
+        case 'Vocal':
+          return hz < 180 ? -2.0 : (hz < 800 ? 0.0 : (hz < 3500 ? 3.0 : 1.0));
+        case 'Treble':
+          return hz > 5000 ? 4.0 : (hz > 2500 ? 2.0 : 0.0);
+        case 'Acoustic':
+          return hz < 180 ? 2.0 : (hz < 1000 ? 1.0 : 2.0);
+        default:
+          return 0.0;
+      }
+    }).map((gain) => gain.clamp(parameters.minDecibels, parameters.maxDecibels).toDouble()).toList();
+    setState(() {
+      _equalizerPreset = preset;
+      _bandGains = gains;
+    });
+    for (var index = 0; index < parameters.bands.length; index++) {
+      await parameters.bands[index].setGain(gains[index]);
+    }
+    await _saveSoundSettings();
+  }
+
+  Future<void> _setVolume(double value) async {
+    setState(() => _appVolume = value);
+    await _player.setVolume(value);
+    await _saveSoundSettings();
+  }
+
+  Future<void> _setPlaybackSpeed(double value) async {
+    setState(() => _playbackSpeed = value);
+    await _player.setSpeed(value);
+    await _saveSoundSettings();
+  }
+
+  Future<void> _setSkipSilence(bool enabled) async {
+    setState(() => _skipSilenceEnabled = enabled);
+    await _player.setSkipSilenceEnabled(enabled);
+    await _saveSoundSettings();
+  }
+
+  Future<Uint8List?> _loadArtwork(String albumId) async {
+    try {
+      return await _libraryChannel.invokeMethod<Uint8List>(
+        'loadArtwork',
+        {'albumId': albumId},
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _artwork(Track track, [double size = 46]) {
+    final fallback = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: const Color(0xFF222520),
+        borderRadius: BorderRadius.circular(size > 100 ? 24 : 14),
+      ),
+      child: Icon(
+        Icons.music_note_rounded,
+        size: size > 100 ? 72 : 24,
+        color: const Color(0xFFAEB1A8),
+      ),
+    );
+    if (track.albumId.isEmpty || track.albumId == '-1') return fallback;
+    final image = _artworkCache.putIfAbsent(track.albumId, () => _loadArtwork(track.albumId));
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size > 100 ? 24 : 14),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: FutureBuilder<Uint8List?>(
+          future: image,
+          builder: (context, snapshot) => snapshot.data == null
+              ? fallback
+              : Image.memory(snapshot.data!, fit: BoxFit.cover),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSettings() async {
+    if (_queue.isNotEmpty) await _prepareSoundSettings();
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => AudioSettingsScreen(
+        equalizerParameters: _equalizerParameters,
+        bandGains: List<double>.of(_bandGains),
+        equalizerEnabled: _equalizerEnabled,
+        loudnessEnabled: _loudnessEnabled,
+        loudnessGain: _loudnessGain,
+        appVolume: _appVolume,
+        playbackSpeed: _playbackSpeed,
+        skipSilenceEnabled: _skipSilenceEnabled,
+        preset: _equalizerPreset,
+        onEqualizerEnabled: _setEqualizerEnabled,
+        onLoudnessEnabled: _setLoudnessEnabled,
+        onLoudnessGain: _setLoudnessGain,
+        onBandGain: _setBandGain,
+        onPreset: _applyEqualizerPreset,
+        onVolume: _setVolume,
+        onPlaybackSpeed: _setPlaybackSpeed,
+        onSkipSilence: _setSkipSilence,
+      ),
+    ));
+  }
+
+  Future<void> _openNowPlaying() async {
+    if (_queue.isEmpty) return;
+    await _prepareSoundSettings();
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => NowPlayingScreen(
+        player: _player,
+        queue: List<Track>.of(_queue),
+        artworkBuilder: _artwork,
+        isFavorite: (track) => _favorites.contains(track.id),
+        onFavorite: _toggleFavorite,
+        onOpenSettings: _openSettings,
+        onVolume: _setVolume,
+      ),
+    ));
+  }
+
   Future<void> _savePlaylists() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
@@ -286,6 +535,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         children: _queue.map((track) => AudioSource.uri(Uri.file(track.path))).toList(),
       );
       await _player.setAudioSource(source, initialIndex: safeIndex);
+      await _prepareSoundSettings();
       await _player.play();
       final playing = _currentTrack;
       if (playing != null && playing.id != _lastRecordedTrackId) {
@@ -522,21 +772,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Widget _trackTile(Track track, {String? detail}) {
     final isFavorite = _favorites.contains(track.id);
-    final isCurrent = _currentTrack?.id == track.id;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-      leading: Container(
-        width: 46,
-        height: 46,
-        decoration: BoxDecoration(
-          color: isCurrent ? _accent.withValues(alpha: 0.15) : const Color(0xFF222520),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Icon(
-          isCurrent ? Icons.equalizer_rounded : Icons.music_note_rounded,
-          color: isCurrent ? _accent : const Color(0xFFAEB1A8),
-        ),
-      ),
+      leading: _artwork(track),
       title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         detail ?? (track.artist + '  ·  ' + _durationLabel(track.durationMs)),
@@ -587,18 +825,24 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (_tracks.isEmpty) {
       return _emptyState(_message ?? 'No tracks found', 'New audio files added to your phone will appear here automatically.', action: () => _scanLibrary());
     }
+    if (_visibleTracks.isEmpty) {
+      return _emptyState('No matches', 'Try a different song, artist, or album search.');
+    }
     return RefreshIndicator(
       color: _accent,
       onRefresh: () => _scanLibrary(),
       child: ListView.builder(
-        itemCount: _tracks.length,
-        itemBuilder: (context, index) => _trackTile(_tracks[index]),
+        itemCount: _visibleTracks.length,
+        itemBuilder: (context, index) => _trackTile(_visibleTracks[index]),
       ),
     );
   }
 
   Widget _playlistsTab() {
     final combined = _combinedSelectedPlaylists();
+    final visiblePlaylists = _playlists.where((playlist) =>
+      playlist.name.toLowerCase().contains(_searchQuery.trim().toLowerCase())
+    ).toList();
     return Column(
       children: [
         Padding(
@@ -608,7 +852,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               Expanded(
                 child: Text(
                   _selectedPlaylists.isEmpty
-                      ? _playlists.length.toString() + ' playlists'
+                      ? visiblePlaylists.length.toString() + ' playlists'
                       : _selectedPlaylists.length.toString() + ' selected to combine',
                   style: const TextStyle(color: Color(0xFFA4A79F)),
                 ),
@@ -628,12 +872,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           ),
         ),
         Expanded(
-          child: _playlists.isEmpty
-              ? _emptyState('Make your first playlist', 'Choose songs from your library, then combine several playlists into one queue.')
+          child: visiblePlaylists.isEmpty
+              ? _emptyState(_playlists.isEmpty ? 'Make your first playlist' : 'No matching playlists', 'Choose songs from your library, then combine several playlists into one queue.')
               : ListView.builder(
-                  itemCount: _playlists.length,
+                  itemCount: visiblePlaylists.length,
                   itemBuilder: (context, index) {
-                    final playlist = _playlists[index];
+                    final playlist = visiblePlaylists[index];
                     final selected = _selectedPlaylists.contains(playlist.id);
                     final songs = _tracksForPlaylist(playlist);
                     return ListTile(
@@ -680,7 +924,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Widget _favoritesTab() {
-    final favorites = _tracks.where((track) => _favorites.contains(track.id)).toList();
+    final favorites = _visibleTracks.where((track) => _favorites.contains(track.id)).toList();
     return favorites.isEmpty
         ? _emptyState('No favorites yet', 'Tap the heart beside any track to keep it here.')
         : ListView.builder(
@@ -706,17 +950,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             child: TabBarView(
               children: [
                 _historyList(
-                  _tracks.where((track) => _recentPlays.containsKey(track.id)).toList()
+                  _visibleTracks.where((track) => _recentPlays.containsKey(track.id)).toList()
                     ..sort((a, b) => (_recentPlays[b.id] ?? 0).compareTo(_recentPlays[a.id] ?? 0)),
                   (track) => DateTime.fromMillisecondsSinceEpoch(_recentPlays[track.id] ?? 0).toLocal().toString().substring(0, 16),
                 ),
                 _historyList(
-                  _tracks.where((track) => (_playCounts[track.id] ?? 0) > 0).toList()
+                  _visibleTracks.where((track) => (_playCounts[track.id] ?? 0) > 0).toList()
                     ..sort((a, b) => (_playCounts[b.id] ?? 0).compareTo(_playCounts[a.id] ?? 0)),
                   (track) => (_playCounts[track.id] ?? 0).toString() + ' plays',
                 ),
                 _historyList(
-                  _tracks.toList()..sort((a, b) => b.dateAddedMs.compareTo(a.dateAddedMs)),
+                  _visibleTracks.toList()..sort((a, b) => b.dateAddedMs.compareTo(a.dateAddedMs)),
                   (track) => 'Added ' + DateTime.fromMillisecondsSinceEpoch(track.dateAddedMs).toLocal().toString().substring(0, 10),
                 ),
               ],
@@ -740,11 +984,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (track == null) return const SizedBox.shrink();
     return Material(
       color: const Color(0xFF20231D),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
-        child: Row(
+      child: InkWell(
+        onTap: _openNowPlaying,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+          child: Row(
           children: [
-            const Icon(Icons.graphic_eq_rounded, color: _accent),
+            _artwork(track, 42),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -770,6 +1016,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             ),
           ],
         ),
+        ),
       ),
     );
   }
@@ -780,14 +1027,40 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final pages = [_tracksTab(), _playlistsTab(), _favoritesTab(), _activityTab()];
     return Scaffold(
       appBar: AppBar(
-        title: Text(titles[_tab], style: const TextStyle(fontWeight: FontWeight.w700)),
+        title: _searchOpen
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                onChanged: (value) => setState(() => _searchQuery = value),
+                decoration: const InputDecoration(
+                  hintText: 'Search songs, artists, albums',
+                  border: InputBorder.none,
+                ),
+              )
+            : Text(titles[_tab], style: const TextStyle(fontWeight: FontWeight.w700)),
         actions: [
-          if (_tab == 0)
+          IconButton(
+            tooltip: _searchOpen ? 'Close search' : 'Search music',
+            onPressed: () => setState(() {
+              _searchOpen = !_searchOpen;
+              if (!_searchOpen) {
+                _searchQuery = '';
+                _searchController.clear();
+              }
+            }),
+            icon: Icon(_searchOpen ? Icons.close_rounded : Icons.search_rounded),
+          ),
+          if (_tab == 0 && !_searchOpen)
             IconButton(
               tooltip: 'Refresh music library',
               onPressed: _loading ? null : () => _scanLibrary(),
               icon: const Icon(Icons.refresh_rounded),
             ),
+          IconButton(
+            tooltip: 'Sound settings',
+            onPressed: _openSettings,
+            icon: const Icon(Icons.tune_rounded),
+          ),
         ],
       ),
       body: Column(
@@ -816,4 +1089,652 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+String _formatTime(Duration? duration) {
+  if (duration == null || duration.isNegative) return '0:00';
+  final minutes = duration.inMinutes.toString();
+  final seconds = (duration.inSeconds % 60).toString().padLeft(2, '0');
+  return minutes + ':' + seconds;
+}
+
+class NowPlayingScreen extends StatefulWidget {
+  const NowPlayingScreen({
+    required this.player,
+    required this.queue,
+    required this.artworkBuilder,
+    required this.isFavorite,
+    required this.onFavorite,
+    required this.onOpenSettings,
+    required this.onVolume,
+    super.key,
+  });
+
+  final AudioPlayer player;
+  final List<Track> queue;
+  final Widget Function(Track, [double]) artworkBuilder;
+  final bool Function(Track) isFavorite;
+  final void Function(Track) onFavorite;
+  final VoidCallback onOpenSettings;
+  final ValueChanged<double> onVolume;
+
+  @override
+  State<NowPlayingScreen> createState() => _NowPlayingScreenState();
+}
+
+class _NowPlayingScreenState extends State<NowPlayingScreen> {
+  final Map<String, bool> _favoriteOverrides = {};
+  Duration? _scrubPosition;
+
+  Widget _playerButton({
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback? onPressed,
+    double size = 32,
+  }) =>
+      IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: Icon(icon, size: size),
+      );
+
+  Future<void> _showQueue(int currentIndex) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF191B18),
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * 0.65,
+          child: Column(
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(18),
+                child: Text('Playing queue',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: widget.queue.length,
+                  itemBuilder: (context, index) {
+                    final track = widget.queue[index];
+                    final selected = index == currentIndex;
+                    return ListTile(
+                      leading: widget.artworkBuilder(track),
+                      title: Text(track.title,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(track.artist,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: selected
+                          ? const Icon(Icons.graphic_eq_rounded, color: _accent)
+                          : null,
+                      onTap: () async {
+                        Navigator.pop(sheetContext);
+                        await widget.player.seek(Duration.zero, index: index);
+                        await widget.player.play();
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showSleepTimer() async {
+    final minutes = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: const Color(0xFF191B18),
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(title: Text('Sleep timer')),
+            for (final value in [15, 30, 45, 60])
+              ListTile(
+                leading: const Icon(Icons.timer_outlined),
+                title: Text(value.toString() + ' minutes'),
+                onTap: () => Navigator.pop(context, value),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (minutes == null) return;
+    Timer(Duration(minutes: minutes), widget.player.pause);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Playback will pause in ' + minutes.toString() + ' minutes.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<int?>(
+        stream: widget.player.currentIndexStream,
+        initialData: widget.player.currentIndex,
+        builder: (context, indexSnapshot) {
+          final index = (indexSnapshot.data ?? 0).clamp(0, widget.queue.length - 1);
+          final track = widget.queue[index];
+          final favorite = _favoriteOverrides[track.id] ?? widget.isFavorite(track);
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Now playing'),
+              actions: [
+                IconButton(
+                  tooltip: 'Sleep timer',
+                  onPressed: _showSleepTimer,
+                  icon: const Icon(Icons.timer_outlined),
+                ),
+                IconButton(
+                  tooltip: 'Sound settings',
+                  onPressed: widget.onOpenSettings,
+                  icon: const Icon(Icons.tune_rounded),
+                ),
+              ],
+            ),
+            body: SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 10, 24, 28),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 8),
+                    Center(child: widget.artworkBuilder(track, 280)),
+                    const SizedBox(height: 26),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(track.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 22, fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 5),
+                              Text(track.artist + '  ·  ' + track.album,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Color(0xFFA4A79F))),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: favorite ? 'Remove from favorites' : 'Add to favorites',
+                          onPressed: () {
+                            final next = !favorite;
+                            setState(() => _favoriteOverrides[track.id] = next);
+                            widget.onFavorite(track);
+                          },
+                          icon: Icon(
+                            favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                            color: favorite ? const Color(0xFFFF8A9A) : const Color(0xFFA4A79F),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 22),
+                    StreamBuilder<Duration?>(
+                      stream: widget.player.durationStream,
+                      initialData: widget.player.duration,
+                      builder: (context, durationSnapshot) {
+                        final duration = durationSnapshot.data ?? Duration.zero;
+                        return StreamBuilder<Duration>(
+                          stream: widget.player.positionStream,
+                          initialData: widget.player.position,
+                          builder: (context, positionSnapshot) {
+                            final position = _scrubPosition ?? positionSnapshot.data ?? Duration.zero;
+                            final max = duration.inMilliseconds.toDouble();
+                            final value = max <= 0
+                                ? 0.0
+                                : position.inMilliseconds.clamp(0, duration.inMilliseconds).toDouble();
+                            return Column(
+                              children: [
+                                Slider(
+                                  value: value,
+                                  max: max <= 0 ? 1 : max,
+                                  activeColor: _accent,
+                                  inactiveColor: const Color(0xFF3B3E38),
+                                  onChanged: max <= 0
+                                      ? null
+                                      : (next) => setState(() {
+                                            _scrubPosition = Duration(milliseconds: next.round());
+                                          }),
+                                  onChangeEnd: max <= 0
+                                      ? null
+                                      : (next) async {
+                                          await widget.player.seek(
+                                            Duration(milliseconds: next.round()),
+                                          );
+                                          if (mounted) setState(() => _scrubPosition = null);
+                                        },
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(_formatTime(position),
+                                          style: const TextStyle(
+                                              color: Color(0xFFA4A79F), fontSize: 12)),
+                                      Text(_formatTime(duration),
+                                          style: const TextStyle(
+                                              color: Color(0xFFA4A79F), fontSize: 12)),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _playerButton(
+                          tooltip: 'Previous track',
+                          icon: Icons.skip_previous_rounded,
+                          size: 34,
+                          onPressed: widget.queue.length < 2
+                              ? null
+                              : () => widget.player.seekToPrevious(),
+                        ),
+                        const SizedBox(width: 20),
+                        StreamBuilder<PlayerState>(
+                          stream: widget.player.playerStateStream,
+                          initialData: widget.player.playerState,
+                          builder: (context, stateSnapshot) {
+                            final playing = stateSnapshot.data?.playing ?? false;
+                            return IconButton(
+                              tooltip: playing ? 'Pause' : 'Play',
+                              onPressed: () async {
+                                if (playing) {
+                                  await widget.player.pause();
+                                } else {
+                                  if (widget.player.processingState == ProcessingState.completed) {
+                                    await widget.player.seek(Duration.zero, index: index);
+                                  }
+                                  await widget.player.play();
+                                }
+                              },
+                              icon: Icon(
+                                playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                size: 38,
+                                color: const Color(0xFF10110F),
+                              ),
+                              style: IconButton.styleFrom(
+                                backgroundColor: _accent,
+                                minimumSize: const Size(72, 72),
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(width: 20),
+                        _playerButton(
+                          tooltip: 'Next track',
+                          icon: Icons.skip_next_rounded,
+                          size: 34,
+                          onPressed: widget.queue.length < 2
+                              ? null
+                              : () => widget.player.seekToNext(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        StreamBuilder<bool>(
+                          stream: widget.player.shuffleModeEnabledStream,
+                          initialData: widget.player.shuffleModeEnabled,
+                          builder: (context, snapshot) => IconButton(
+                            tooltip: (snapshot.data ?? false) ? 'Turn shuffle off' : 'Turn shuffle on',
+                            onPressed: () => widget.player.setShuffleModeEnabled(!(snapshot.data ?? false)),
+                            icon: Icon(Icons.shuffle_rounded,
+                                color: (snapshot.data ?? false) ? _accent : const Color(0xFFA4A79F)),
+                          ),
+                        ),
+                        StreamBuilder<LoopMode>(
+                          stream: widget.player.loopModeStream,
+                          initialData: widget.player.loopMode,
+                          builder: (context, snapshot) {
+                            final mode = snapshot.data ?? LoopMode.off;
+                            final label = mode == LoopMode.one
+                                ? 'Repeat one'
+                                : (mode == LoopMode.all ? 'Repeat all' : 'Repeat off');
+                            final icon = mode == LoopMode.one
+                                ? Icons.repeat_one_rounded
+                                : Icons.repeat_rounded;
+                            return IconButton(
+                              tooltip: label,
+                              onPressed: () {
+                                final next = mode == LoopMode.off
+                                    ? LoopMode.all
+                                    : (mode == LoopMode.all ? LoopMode.one : LoopMode.off);
+                                widget.player.setLoopMode(next);
+                              },
+                              icon: Icon(icon, color: mode == LoopMode.off ? const Color(0xFFA4A79F) : _accent),
+                            );
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'Show playing queue',
+                          onPressed: () => _showQueue(index),
+                          icon: const Icon(Icons.queue_music_rounded),
+                        ),
+                        IconButton(
+                          tooltip: 'Sleep timer',
+                          onPressed: _showSleepTimer,
+                          icon: const Icon(Icons.timer_outlined),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Icon(Icons.volume_down_rounded, color: Color(0xFFA4A79F)),
+                        Expanded(
+                          child: StreamBuilder<double>(
+                            stream: widget.player.volumeStream,
+                            initialData: widget.player.volume,
+                            builder: (context, snapshot) => Slider(
+                              value: (snapshot.data ?? 1).clamp(0.0, 1.0),
+                              min: 0,
+                              max: 1,
+                              activeColor: _accent,
+                              onChanged: widget.onVolume,
+                            ),
+                          ),
+                        ),
+                        const Icon(Icons.volume_up_rounded, color: Color(0xFFA4A79F)),
+                      ],
+                    ),
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: () => _showQueue(index),
+                        icon: const Icon(Icons.queue_music_rounded),
+                        label: Text('Queue  ·  ' + (index + 1).toString() + ' of ' + widget.queue.length.toString()),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+}
+
+class AudioSettingsScreen extends StatefulWidget {
+  const AudioSettingsScreen({
+    required this.equalizerParameters,
+    required this.bandGains,
+    required this.equalizerEnabled,
+    required this.loudnessEnabled,
+    required this.loudnessGain,
+    required this.appVolume,
+    required this.playbackSpeed,
+    required this.skipSilenceEnabled,
+    required this.preset,
+    required this.onEqualizerEnabled,
+    required this.onLoudnessEnabled,
+    required this.onLoudnessGain,
+    required this.onBandGain,
+    required this.onPreset,
+    required this.onVolume,
+    required this.onPlaybackSpeed,
+    required this.onSkipSilence,
+    super.key,
+  });
+
+  final AndroidEqualizerParameters? equalizerParameters;
+  final List<double> bandGains;
+  final bool equalizerEnabled;
+  final bool loudnessEnabled;
+  final double loudnessGain;
+  final double appVolume;
+  final double playbackSpeed;
+  final bool skipSilenceEnabled;
+  final String preset;
+  final ValueChanged<bool> onEqualizerEnabled;
+  final ValueChanged<bool> onLoudnessEnabled;
+  final ValueChanged<double> onLoudnessGain;
+  final void Function(int, double) onBandGain;
+  final ValueChanged<String> onPreset;
+  final ValueChanged<double> onVolume;
+  final ValueChanged<double> onPlaybackSpeed;
+  final ValueChanged<bool> onSkipSilence;
+
+  @override
+  State<AudioSettingsScreen> createState() => _AudioSettingsScreenState();
+}
+
+class _AudioSettingsScreenState extends State<AudioSettingsScreen> {
+  late List<double> _bandGains;
+  late String _preset;
+  late bool _equalizerEnabled;
+  late bool _loudnessEnabled;
+  late bool _skipSilenceEnabled;
+  late double _loudnessGain;
+  late double _appVolume;
+  late double _playbackSpeed;
+
+  @override
+  void initState() {
+    super.initState();
+    _bandGains = List<double>.of(widget.bandGains);
+    _preset = widget.preset;
+    _equalizerEnabled = widget.equalizerEnabled;
+    _loudnessEnabled = widget.loudnessEnabled;
+    _skipSilenceEnabled = widget.skipSilenceEnabled;
+    _loudnessGain = widget.loudnessGain;
+    _appVolume = widget.appVolume;
+    _playbackSpeed = widget.playbackSpeed;
+  }
+
+  String _frequencyLabel(double frequency) => frequency >= 1000
+      ? (frequency / 1000).toStringAsFixed(frequency >= 10000 ? 0 : 1) + ' kHz'
+      : frequency.round().toString() + ' Hz';
+
+  void _selectPreset(String value) {
+    final parameters = widget.equalizerParameters;
+    if (parameters == null) return;
+    final gains = parameters.bands.map((band) {
+      final hz = band.centerFrequency;
+      switch (value) {
+        case 'Bass':
+          return hz < 250 ? 5.0 : (hz < 600 ? 2.5 : 0.0);
+        case 'Vocal':
+          return hz < 180 ? -2.0 : (hz < 800 ? 0.0 : (hz < 3500 ? 3.0 : 1.0));
+        case 'Treble':
+          return hz > 5000 ? 4.0 : (hz > 2500 ? 2.0 : 0.0);
+        case 'Acoustic':
+          return hz < 180 ? 2.0 : (hz < 1000 ? 1.0 : 2.0);
+        default:
+          return 0.0;
+      }
+    }).map((gain) => gain.clamp(parameters.minDecibels, parameters.maxDecibels).toDouble()).toList();
+    setState(() {
+      _preset = value;
+      _bandGains = gains;
+    });
+    widget.onPreset(value);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Sound settings')),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          children: [
+            Card(
+              child: const ListTile(
+                leading: Icon(Icons.high_quality_outlined, color: _accent),
+                title: Text('Original audio'),
+                subtitle: Text('Local tracks play from the original file without app-level re-encoding. Final output depends on your Android device and audio route.'),
+              ),
+            ),
+            const SizedBox(height: 18),
+            const Text('EQUALIZER',
+                style: TextStyle(fontSize: 11, letterSpacing: 1.6, color: Color(0xFFA4A79F))),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Equalizer'),
+              subtitle: const Text('Adjust the frequency bands for this player.'),
+              value: _equalizerEnabled,
+              onChanged: widget.equalizerParameters == null
+                  ? null
+                  : (value) {
+                      setState(() => _equalizerEnabled = value);
+                      widget.onEqualizerEnabled(value);
+                    },
+            ),
+            if (widget.equalizerParameters == null)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Play a track once to load the equalizer provided by this Android device.'),
+                ),
+              )
+            else ...[
+              DropdownButtonFormField<String>(
+                value: _preset,
+                decoration: const InputDecoration(labelText: 'Preset'),
+                items: const [
+                  DropdownMenuItem(value: 'Flat', child: Text('Flat')),
+                  DropdownMenuItem(value: 'Bass', child: Text('Bass')),
+                  DropdownMenuItem(value: 'Vocal', child: Text('Vocal')),
+                  DropdownMenuItem(value: 'Treble', child: Text('Treble')),
+                  DropdownMenuItem(value: 'Acoustic', child: Text('Acoustic')),
+                  DropdownMenuItem(value: 'Custom', child: Text('Custom')),
+                ],
+                onChanged: (value) {
+                  if (value != null && value != 'Custom') _selectPreset(value);
+                },
+              ),
+              const SizedBox(height: 8),
+              for (var index = 0; index < widget.equalizerParameters!.bands.length; index++)
+                _BandSlider(
+                  key: ValueKey('eq-' + index.toString() + '-' + _preset),
+                  label: _frequencyLabel(widget.equalizerParameters!.bands[index].centerFrequency),
+                  value: index < _bandGains.length ? _bandGains[index] : 0,
+                  min: widget.equalizerParameters!.minDecibels,
+                  max: widget.equalizerParameters!.maxDecibels,
+                  enabled: _equalizerEnabled,
+                  onChanged: (value) {
+                    setState(() {
+                      _bandGains[index] = value;
+                      _preset = 'Custom';
+                    });
+                    widget.onBandGain(index, value);
+                  },
+                ),
+            ],
+            const Divider(height: 34),
+            const Text('OUTPUT',
+                style: TextStyle(fontSize: 11, letterSpacing: 1.6, color: Color(0xFFA4A79F))),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Loudness enhancement'),
+              subtitle: const Text('Boost quieter tracks. High boost can distort some recordings.'),
+              value: _loudnessEnabled,
+              onChanged: (value) {
+                setState(() => _loudnessEnabled = value);
+                widget.onLoudnessEnabled(value);
+              },
+            ),
+            _BandSlider(
+              label: 'Boost  ·  ' + _loudnessGain.toStringAsFixed(1) + ' dB',
+              value: _loudnessGain,
+              min: 0,
+              max: 6,
+              enabled: _loudnessEnabled,
+              onChanged: (value) {
+                setState(() => _loudnessGain = value);
+                widget.onLoudnessGain(value);
+              },
+            ),
+            _BandSlider(
+              label: 'Player volume  ·  ' + (_appVolume * 100).round().toString() + '%',
+              value: _appVolume,
+              min: 0,
+              max: 1,
+              enabled: true,
+              onChanged: (value) {
+                setState(() => _appVolume = value);
+                widget.onVolume(value);
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Skip silence'),
+              subtitle: const Text('Skip detected silence between speech or music segments.'),
+              value: _skipSilenceEnabled,
+              onChanged: (value) {
+                setState(() => _skipSilenceEnabled = value);
+                widget.onSkipSilence(value);
+              },
+            ),
+            const Divider(height: 34),
+            const Text('PLAYBACK',
+                style: TextStyle(fontSize: 11, letterSpacing: 1.6, color: Color(0xFFA4A79F))),
+            _BandSlider(
+              label: 'Speed  ·  ' + _playbackSpeed.toStringAsFixed(2) + '×',
+              value: _playbackSpeed,
+              min: 0.5,
+              max: 2,
+              enabled: true,
+              onChanged: (value) {
+                setState(() => _playbackSpeed = value);
+                widget.onPlaybackSpeed(value);
+              },
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('Shuffle, repeat, seek, queue, and a sleep timer are available from the Now playing screen.',
+                  style: TextStyle(color: Color(0xFFA4A79F))),
+            ),
+          ],
+        ),
+      );
+}
+
+class _BandSlider extends StatelessWidget {
+  const _BandSlider({
+    required this.label,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final String label;
+  final double value;
+  final double min;
+  final double max;
+  final bool enabled;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 13)),
+          Slider(
+            value: value.clamp(min, max).toDouble(),
+            min: min,
+            max: max,
+            divisions: max - min > 2 ? 20 : 30,
+            activeColor: _accent,
+            onChanged: enabled ? onChanged : null,
+          ),
+        ],
+      );
 }
