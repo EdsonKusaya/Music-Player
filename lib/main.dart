@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'models/track.dart';
+import 'song_creation_screen.dart';
+
 void main() => runApp(const MusicPlayerApp());
 
 const _libraryChannel = MethodChannel('music_player/library');
@@ -71,41 +74,6 @@ class MusicPlayerApp extends StatelessWidget {
       );
 }
 
-class Track {
-  const Track({
-    required this.id,
-    required this.path,
-    required this.title,
-    required this.artist,
-    required this.album,
-    required this.albumId,
-    required this.durationMs,
-    required this.dateAddedMs,
-  });
-
-  final String id;
-  final String path;
-  final String title;
-  final String artist;
-  final String album;
-  final String albumId;
-  final int durationMs;
-  final int dateAddedMs;
-
-  factory Track.fromMap(Map<Object?, Object?> map) => Track(
-        id: map['id']?.toString() ?? map['path']?.toString() ?? '',
-        path: map['path']?.toString() ?? '',
-        title: map['title']?.toString().trim().isNotEmpty == true
-            ? map['title'].toString()
-            : (map['displayName']?.toString() ?? 'Unknown track'),
-        artist: map['artist']?.toString() ?? 'Unknown artist',
-        album: map['album']?.toString() ?? 'Unknown album',
-        albumId: map['albumId']?.toString() ?? '',
-        durationMs: (map['durationMs'] as num?)?.toInt() ?? 0,
-        dateAddedMs: (map['dateAddedMs'] as num?)?.toInt() ?? 0,
-      );
-}
-
 class MusicPlaylist {
   const MusicPlaylist({
     required this.id,
@@ -148,6 +116,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     ),
   );
   final List<Track> _tracks = [];
+  final List<Track> _createdTracks = [];
   final List<MusicPlaylist> _playlists = [];
   final Set<String> _favorites = {};
   final Set<String> _selectedPlaylists = {};
@@ -202,8 +171,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _scanLibrary(silent: true);
       });
     });
-    _loadSavedState();
-    _requestAccessAndScan();
+    _loadSavedState().then((_) {
+      if (mounted) _requestAccessAndScan();
+    });
   }
 
   @override
@@ -297,7 +267,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       setState(() {
         _tracks
           ..clear()
-          ..addAll(tracks);
+          ..addAll(tracks)
+          ..addAll(_createdTracks);
         _loading = false;
         _message = tracks.isEmpty ? 'No audio tracks found on this device yet.' : null;
       });
@@ -860,6 +831,38 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         ),
       );
 
+  void _restoreCreatedTracks(List<Track> tracks) {
+    setState(() {
+      _createdTracks
+        ..clear()
+        ..addAll(tracks);
+      for (final track in tracks) {
+        if (!_tracks.any((item) => item.id == track.id)) _tracks.add(track);
+      }
+    });
+  }
+
+  void _addCreatedTrack(Track track) {
+    setState(() {
+      _createdTracks.removeWhere((item) => item.id == track.id);
+      _createdTracks.insert(0, track);
+      if (!_tracks.any((item) => item.id == track.id)) _tracks.insert(0, track);
+    });
+  }
+
+  void _playStudioTrack(Track track) {
+    final index = _tracks.indexWhere((item) => item.id == track.id);
+    unawaited(_playTracks(index < 0 ? [track] : _tracks, startIndex: index < 0 ? 0 : index));
+  }
+
+  Widget _createTab() => SongCreationScreen(
+        libraryTracks: List<Track>.unmodifiable(_tracks),
+        player: _player,
+        onStartTrack: _playStudioTrack,
+        onCreatedTrack: _addCreatedTrack,
+        onCreatedTracksLoaded: _restoreCreatedTracks,
+      );
+
   Widget _tracksTab() {
     if (!_hasPermission) {
       return _emptyState('Your music library', 'Allow audio access so the player can find songs on your phone.', action: _requestAccessAndScan);
@@ -1106,8 +1109,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['Tracks', 'Playlists', 'Favorites', 'Activity'];
-    final pages = [_tracksTab(), _playlistsTab(), _favoritesTab(), _activityTab()];
+    const titles = ['Tracks', 'Playlists', 'Favorites', 'Activity', 'Create'];
+    final pages = [_tracksTab(), _playlistsTab(), _favoritesTab(), _activityTab(), _createTab()];
     return Scaffold(
       appBar: AppBar(
         title: _searchOpen
@@ -1177,7 +1180,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 TextButton(onPressed: () => _scanLibrary(), child: const Text('Refresh')),
               ],
             ),
-          Expanded(child: pages[_tab]),
+          Expanded(child: IndexedStack(index: _tab, children: pages)),
           _currentPlayer(),
         ],
       ),
@@ -1189,6 +1192,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           NavigationDestination(icon: Icon(Icons.queue_music_rounded), label: 'Playlists'),
           NavigationDestination(icon: Icon(Icons.favorite_border_rounded), label: 'Favorites'),
           NavigationDestination(icon: Icon(Icons.history_rounded), label: 'Activity'),
+          NavigationDestination(icon: Icon(Icons.auto_awesome_rounded), label: 'Create'),
         ],
       ),
     );
