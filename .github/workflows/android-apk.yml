@@ -21,6 +21,25 @@ jobs:
           cache: true
       - name: Generate Android project files
         run: flutter create --platforms=android --project-name music_player .
+      - name: Install media library bridge
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          source = Path("tool/android/MainActivity.kt").read_text()
+          activity = next(Path("android/app/src/main/kotlin").rglob("MainActivity.kt"))
+          activity.write_text(source)
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest.read_text()
+          permissions = (
+              '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />\\n'
+              '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\\n'
+          )
+          if "android.permission.READ_MEDIA_AUDIO" not in content:
+              content = content.replace("<application", permissions + "    <application", 1)
+          manifest.write_text(content)
+          PY
       - name: Set Android compile SDK
         run: |
           python - <<'PY'
