@@ -1,7 +1,7 @@
 package com.example.music_player
 
 import android.Manifest
-import android.content.ContentObserver
+import android.database.ContentObserver
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
