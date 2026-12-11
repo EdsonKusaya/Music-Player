@@ -1621,8 +1621,7 @@ class _AudioSettingsScreenState extends State<AudioSettingsScreen> {
               const SizedBox(height: 8),
               for (var index = 0; index < widget.equalizerParameters!.bands.length; index++)
                 _BandSlider(
-                  key: ValueKey('eq-' + index.toString() + '-' + _preset),
-                  label: _frequencyLabel(widget.equalizerParameters!.bands[index].centerFrequency),
+                   label: _frequencyLabel(widget.equalizerParameters!.bands[index].centerFrequency),
                   value: index < _bandGains.length ? _bandGains[index] : 0,
                   min: widget.equalizerParameters!.minDecibels,
                   max: widget.equalizerParameters!.maxDecibels,
