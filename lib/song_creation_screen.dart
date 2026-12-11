@@ -140,25 +140,9 @@ class _SongCreationScreenState extends State<SongCreationScreen> {
   }
 
   Future<void> _configureKey() async {
-    var enteredKey = _apiKey ?? '';
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Connect Gemini music'),
-        content: TextFormField(
-          initialValue: enteredKey,
-          obscureText: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          onChanged: (value) => enteredKey = value,
-          decoration: const InputDecoration(labelText: 'Google AI Studio API key'),
-        ),
-        actions: [
-          if (_apiKey != null)
-            TextButton(onPressed: () => Navigator.pop(dialogContext, 'remove'), child: const Text('Remove key')),
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, enteredKey.trim()), child: const Text('Save on this phone')),
-        ],
+    final result = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ApiKeyPage(initialValue: _apiKey),
       ),
     );
     if (result == 'remove') {
@@ -625,6 +609,71 @@ class _SongCreationScreenState extends State<SongCreationScreen> {
             const TabBar(isScrollable: true, tabs: [Tab(text: 'AI song'), Tab(text: 'Songwriter studio'), Tab(text: 'My creations')]),
             Expanded(child: TabBarView(children: [_aiTab(), _studioTab(), _creationsTab()])),
           ],
+        ),
+      );
+}
+
+class ApiKeyPage extends StatefulWidget {
+  const ApiKeyPage({required this.initialValue, super.key});
+
+  final String? initialValue;
+
+  @override
+  State<ApiKeyPage> createState() => _ApiKeyPageState();
+}
+
+class _ApiKeyPageState extends State<ApiKeyPage> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue ?? '');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Connect Gemini music')),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              const Text(
+                'Add your Google AI Studio API key to generate music. It will be encrypted and saved on this phone.',
+                style: TextStyle(height: 1.5),
+              ),
+              const SizedBox(height: 20),
+              TextField(
+                controller: _controller,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                  labelText: 'Google AI Studio API key',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.key_rounded),
+                ),
+              ),
+              const SizedBox(height: 18),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+                child: const Text('Save on this phone'),
+              ),
+              if (widget.initialValue != null) ...[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop('remove'),
+                  child: const Text('Remove saved key'),
+                ),
+              ],
+            ],
+          ),
         ),
       );
 }
