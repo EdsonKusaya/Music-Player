@@ -1,10 +1,10 @@
-# Music Player
+# Cadence Music Player
 
-A Flutter music player for Android. It scans the phone's indexed audio library and keeps playlists, favorites, and listening history on the device.
+A Flutter music player for Android, styled around the Cadence mobile design. It scans the phone's indexed audio library and keeps playlists, favorites, and listening history on the device.
 
 ## Install and try it
 
-1. Open the [latest successful Android build](https://github.com/EdsonKusaya/Music-Player/actions/runs/48749823544).
+1. Open the [latest successful Android build](https://github.com/EdsonKusaya/Music-Player/actions/workflows/android-apk.yml).
 2. Download the **music-player-debug-apk** artifact and extract the ZIP.
 3. Open `app-debug.apk` on your Android phone. If prompted, allow installs from the app you used to open the file.
 4. Launch Music Player and allow audio access. The app needs this permission to list and play songs on your device.
