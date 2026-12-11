@@ -11,24 +11,61 @@ void main() => runApp(const MusicPlayerApp());
 
 const _libraryChannel = MethodChannel('music_player/library');
 const _changeChannel = EventChannel('music_player/library_changes');
-const _accent = Color(0xFFB7F36B);
+const _accent = Color(0xFFF59E0B);
 
 class MusicPlayerApp extends StatelessWidget {
   const MusicPlayerApp({super.key});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Music Player',
+        title: 'Cadence',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           brightness: Brightness.dark,
-          scaffoldBackgroundColor: const Color(0xFF10110F),
+          scaffoldBackgroundColor: const Color(0xFF0C0D10),
+          appBarTheme: const AppBarTheme(
+            backgroundColor: Color(0xFF0C0D10),
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+          ),
+          navigationBarTheme: const NavigationBarThemeData(
+            backgroundColor: Color(0xFF111318),
+            indicatorColor: Color(0x33F59E0B),
+            elevation: 0,
+            height: 72,
+          ),
+          sliderTheme: const SliderThemeData(
+            activeTrackColor: _accent,
+            inactiveTrackColor: Color(0xFF383B44),
+            thumbColor: Color(0xFFF4F3EE),
+            overlayColor: Color(0x33F59E0B),
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: const Color(0xFF151820),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0x1AFFFFFF)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0x1AFFFFFF)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: _accent),
+            ),
+          ),
           colorScheme: ColorScheme.fromSeed(
             seedColor: _accent,
             brightness: Brightness.dark,
-            surface: const Color(0xFF191B18),
+            surface: const Color(0xFF151820),
           ),
           useMaterial3: true,
+          textTheme: ThemeData.dark().textTheme.apply(
+            bodyColor: const Color(0xFFF4F3EE),
+            displayColor: const Color(0xFFF4F3EE),
+          ),
         ),
         home: const PlayerPage(),
       );
@@ -426,13 +463,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: const Color(0xFF222520),
+        color: const Color(0xFF1B1E26),
         borderRadius: BorderRadius.circular(size > 100 ? 24 : 14),
       ),
       child: Icon(
         Icons.music_note_rounded,
         size: size > 100 ? 72 : 24,
-        color: const Color(0xFFAEB1A8),
+        color: const Color(0xFF989CA8),
       ),
     );
     if (track.albumId.isEmpty || track.albumId == '-1') return fallback;
@@ -772,26 +809,34 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Widget _trackTile(Track track, {String? detail}) {
     final isFavorite = _favorites.contains(track.id);
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+    final isCurrent = _currentTrack?.id == track.id;
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      decoration: BoxDecoration(
+        color: isCurrent ? const Color(0xFF191C24) : Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: isCurrent ? const Color(0x59F59E0B) : const Color(0x00000000)),
+      ),
+      child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
       leading: _artwork(track),
       title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         detail ?? (track.artist + '  ·  ' + _durationLabel(track.durationMs)),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: Color(0xFFA4A79F)),
+        style: const TextStyle(color: Color(0xFF989CA8)),
       ),
       trailing: IconButton(
         tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
         onPressed: () => _toggleFavorite(track),
         icon: Icon(
           isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-          color: isFavorite ? const Color(0xFFFF8A9A) : const Color(0xFFA4A79F),
+          color: isFavorite ? const Color(0xFFF59E0B) : const Color(0xFF989CA8),
         ),
       ),
       onTap: () => _playTracks(_tracks, startIndex: _tracks.indexOf(track)),
-    );
+    ));
   }
 
   Widget _emptyState(String title, String description, {VoidCallback? action}) =>
@@ -801,11 +846,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.library_music_outlined, size: 44, color: Color(0xFFA4A79F)),
+              const Icon(Icons.library_music_outlined, size: 44, color: Color(0xFF989CA8)),
               const SizedBox(height: 14),
               Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
-              Text(description, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFA4A79F))),
+              Text(description, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF989CA8))),
               if (action != null) ...[
                 const SizedBox(height: 16),
                 FilledButton(onPressed: action, child: const Text('Try again')),
@@ -838,6 +883,38 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
+  Widget _playlistArtwork(MusicPlaylist playlist, [double size = 58]) {
+    final songs = _tracksForPlaylist(playlist);
+    if (songs.isEmpty) {
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: const Color(0xFF1B1E26),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0x1AFFFFFF)),
+        ),
+        child: const Icon(Icons.queue_music_rounded, color: _accent),
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: SizedBox.square(
+        dimension: size,
+        child: GridView.count(
+          crossAxisCount: 2,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(2),
+          mainAxisSpacing: 2,
+          crossAxisSpacing: 2,
+          children: List.generate(4, (index) => index < songs.length
+              ? _artwork(songs[index], (size - 6) / 2)
+              : Container(color: const Color(0xFF1B1E26))),
+        ),
+      ),
+    );
+  }
+
   Widget _playlistsTab() {
     final combined = _combinedSelectedPlaylists();
     final visiblePlaylists = _playlists.where((playlist) =>
@@ -854,7 +931,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   _selectedPlaylists.isEmpty
                       ? visiblePlaylists.length.toString() + ' playlists'
                       : _selectedPlaylists.length.toString() + ' selected to combine',
-                  style: const TextStyle(color: Color(0xFFA4A79F)),
+                  style: const TextStyle(color: Color(0xFF989CA8)),
                 ),
               ),
               if (_selectedPlaylists.isNotEmpty)
@@ -881,21 +958,22 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     final selected = _selectedPlaylists.contains(playlist.id);
                     final songs = _tracksForPlaylist(playlist);
                     return ListTile(
-                      leading: Checkbox(
-                        value: selected,
-                        onChanged: (value) => setState(() {
-                          if (value == true) {
-                            _selectedPlaylists.add(playlist.id);
-                          } else {
-                            _selectedPlaylists.remove(playlist.id);
-                          }
-                        }),
-                      ),
+                      leading: _playlistArtwork(playlist),
                       title: Text(playlist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                       subtitle: Text(songs.length.toString() + ' tracks'),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          Checkbox(
+                            value: selected,
+                            onChanged: (value) => setState(() {
+                              if (value == true) {
+                                _selectedPlaylists.add(playlist.id);
+                              } else {
+                                _selectedPlaylists.remove(playlist.id);
+                              }
+                            }),
+                          ),
                           IconButton(
                             tooltip: 'Play ' + playlist.name,
                             onPressed: songs.isEmpty ? null : () => _playTracks(songs),
@@ -983,7 +1061,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final track = _currentTrack;
     if (track == null) return const SizedBox.shrink();
     return Material(
-      color: const Color(0xFF20231D),
+      color: const Color(0xFF151820),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        side: BorderSide(color: Color(0x14FFFFFF)),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: _openNowPlaying,
         child: Padding(
@@ -1000,7 +1083,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                   Text(track.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: Color(0xFFA4A79F))),
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF989CA8))),
                 ],
               ),
             ),
@@ -1037,7 +1120,28 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   border: InputBorder.none,
                 ),
               )
-            : Text(titles[_tab], style: const TextStyle(fontWeight: FontWeight.w700)),
+            : Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: const Color(0x1FF59E0B),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.graphic_eq_rounded, color: _accent, size: 21),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text('CADENCE', style: TextStyle(fontSize: 10, letterSpacing: 1.5, color: Color(0xFF989CA8), height: 1.2)),
+                      Text(titles[_tab], style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18, height: 1.25)),
+                    ],
+                  ),
+                ],
+              ),
         actions: [
           IconButton(
             tooltip: _searchOpen ? 'Close search' : 'Search music',
@@ -1141,7 +1245,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   Future<void> _showQueue(int currentIndex) async {
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF191B18),
+      backgroundColor: const Color(0xFF151820),
       builder: (sheetContext) => SafeArea(
         child: SizedBox(
           height: MediaQuery.sizeOf(sheetContext).height * 0.65,
@@ -1186,7 +1290,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   Future<void> _showSleepTimer() async {
     final minutes = await showModalBottomSheet<int>(
       context: context,
-      backgroundColor: const Color(0xFF191B18),
+      backgroundColor: const Color(0xFF151820),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1259,7 +1363,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                               Text(track.artist + '  ·  ' + track.album,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Color(0xFFA4A79F))),
+                                  style: const TextStyle(color: Color(0xFF989CA8))),
                             ],
                           ),
                         ),
@@ -1272,7 +1376,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                           },
                           icon: Icon(
                             favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                            color: favorite ? const Color(0xFFFF8A9A) : const Color(0xFFA4A79F),
+                            color: favorite ? const Color(0xFFF59E0B) : const Color(0xFF989CA8),
                           ),
                         ),
                       ],
@@ -1298,7 +1402,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                   value: value,
                                   max: max <= 0 ? 1 : max,
                                   activeColor: _accent,
-                                  inactiveColor: const Color(0xFF3B3E38),
+                                  inactiveColor: const Color(0xFF383B44),
                                   onChanged: max <= 0
                                       ? null
                                       : (next) => setState(() {
@@ -1320,10 +1424,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                     children: [
                                       Text(_formatTime(position),
                                           style: const TextStyle(
-                                              color: Color(0xFFA4A79F), fontSize: 12)),
+                                              color: Color(0xFF989CA8), fontSize: 12)),
                                       Text(_formatTime(duration),
                                           style: const TextStyle(
-                                              color: Color(0xFFA4A79F), fontSize: 12)),
+                                              color: Color(0xFF989CA8), fontSize: 12)),
                                     ],
                                   ),
                                 ),
@@ -1366,7 +1470,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                               icon: Icon(
                                 playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                                 size: 38,
-                                color: const Color(0xFF10110F),
+                                color: const Color(0xFF0C0D10),
                               ),
                               style: IconButton.styleFrom(
                                 backgroundColor: _accent,
@@ -1397,7 +1501,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                             tooltip: (snapshot.data ?? false) ? 'Turn shuffle off' : 'Turn shuffle on',
                             onPressed: () => widget.player.setShuffleModeEnabled(!(snapshot.data ?? false)),
                             icon: Icon(Icons.shuffle_rounded,
-                                color: (snapshot.data ?? false) ? _accent : const Color(0xFFA4A79F)),
+                                color: (snapshot.data ?? false) ? _accent : const Color(0xFF989CA8)),
                           ),
                         ),
                         StreamBuilder<LoopMode>(
@@ -1419,7 +1523,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                     : (mode == LoopMode.all ? LoopMode.one : LoopMode.off);
                                 widget.player.setLoopMode(next);
                               },
-                              icon: Icon(icon, color: mode == LoopMode.off ? const Color(0xFFA4A79F) : _accent),
+                              icon: Icon(icon, color: mode == LoopMode.off ? const Color(0xFF989CA8) : _accent),
                             );
                           },
                         ),
@@ -1438,7 +1542,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        const Icon(Icons.volume_down_rounded, color: Color(0xFFA4A79F)),
+                        const Icon(Icons.volume_down_rounded, color: Color(0xFF989CA8)),
                         Expanded(
                           child: StreamBuilder<double>(
                             stream: widget.player.volumeStream,
@@ -1452,7 +1556,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                             ),
                           ),
                         ),
-                        const Icon(Icons.volume_up_rounded, color: Color(0xFFA4A79F)),
+                        const Icon(Icons.volume_up_rounded, color: Color(0xFF989CA8)),
                       ],
                     ),
                     Center(
@@ -1582,7 +1686,7 @@ class _AudioSettingsScreenState extends State<AudioSettingsScreen> {
             ),
             const SizedBox(height: 18),
             const Text('EQUALIZER',
-                style: TextStyle(fontSize: 11, letterSpacing: 1.6, color: Color(0xFFA4A79F))),
+                style: TextStyle(fontSize: 11, letterSpacing: 1.6, color: Color(0xFF989CA8))),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Equalizer'),
@@ -1637,7 +1741,7 @@ class _AudioSettingsScreenState extends State<AudioSettingsScreen> {
             ],
             const Divider(height: 34),
             const Text('OUTPUT',
-                style: TextStyle(fontSize: 11, letterSpacing: 1.6, color: Color(0xFFA4A79F))),
+                style: TextStyle(fontSize: 11, letterSpacing: 1.6, color: Color(0xFF989CA8))),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Loudness enhancement'),
@@ -1682,7 +1786,7 @@ class _AudioSettingsScreenState extends State<AudioSettingsScreen> {
             ),
             const Divider(height: 34),
             const Text('PLAYBACK',
-                style: TextStyle(fontSize: 11, letterSpacing: 1.6, color: Color(0xFFA4A79F))),
+                style: TextStyle(fontSize: 11, letterSpacing: 1.6, color: Color(0xFF989CA8))),
             _BandSlider(
               label: 'Speed  ·  ' + _playbackSpeed.toStringAsFixed(2) + '×',
               value: _playbackSpeed,
@@ -1697,7 +1801,7 @@ class _AudioSettingsScreenState extends State<AudioSettingsScreen> {
             const Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text('Shuffle, repeat, seek, queue, and a sleep timer are available from the Now playing screen.',
-                  style: TextStyle(color: Color(0xFFA4A79F))),
+                  style: TextStyle(color: Color(0xFF989CA8))),
             ),
           ],
         ),
