@@ -32,12 +32,16 @@ jobs:
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           content = manifest.read_text()
-          permissions = (
-              '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />' + chr(10)
-              + '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' + chr(10)
-          )
-          if "android.permission.READ_MEDIA_AUDIO" not in content:
-              content = content.replace("<application", permissions + "    <application", 1)
+          permissions = [
+              '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />',
+              '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+              '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+              '    <uses-permission android:name="android.permission.INTERNET" />',
+          ]
+          for permission in permissions:
+              permission_name = permission.split('android:name="', 1)[1].split('"', 1)[0]
+              if permission_name not in content:
+                  content = content.replace("<application", permission + chr(10) + "    <application", 1)
           manifest.write_text(content)
           PY
       - name: Set Android compile SDK
@@ -51,8 +55,14 @@ jobs:
               "compileSdk = flutter.compileSdkVersion",
               "compileSdk = 36",
           )
+          content = content.replace(
+              "minSdk = flutter.minSdkVersion",
+              "minSdk = 24",
+          )
           if "compileSdk = 36" not in content:
               raise SystemExit("Could not set Android compile SDK to 36")
+          if "minSdk = 24" not in content:
+              raise SystemExit("Could not set Android min SDK to 24")
           gradle_file.write_text(content)
           PY
       - name: Get packages
