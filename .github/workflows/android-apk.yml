@@ -21,6 +21,21 @@ jobs:
           cache: true
       - name: Generate Android project files
         run: flutter create --platforms=android --project-name music_player .
+      - name: Set Android compile SDK
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          gradle_file = Path("android/app/build.gradle.kts")
+          content = gradle_file.read_text()
+          content = content.replace(
+              "compileSdk = flutter.compileSdkVersion",
+              "compileSdk = 36",
+          )
+          if "compileSdk = 36" not in content:
+              raise SystemExit("Could not set Android compile SDK to 36")
+          gradle_file.write_text(content)
+          PY
       - name: Get packages
         run: flutter pub get
       - name: Build installable debug APK
