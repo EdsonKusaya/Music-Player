@@ -1,21 +1,34 @@
 # Music Player
 
-A Flutter Android music player for audio files stored on your phone. Pick tracks through Android's system file picker, build a queue, and control playback.
+A Flutter music player for Android. It scans the phone's indexed audio library and keeps playlists, favorites, and listening history on the device.
 
-## Get an installable APK
+## Install and try it
 
-Every push to `main` builds a debug APK with GitHub Actions.
+1. Open the [latest successful Android build](https://github.com/EdsonKusaya/Music-Player/actions/runs/48749823544).
+2. Download the **music-player-debug-apk** artifact and extract the ZIP.
+3. Open `app-debug.apk` on your Android phone. If prompted, allow installs from the app you used to open the file.
+4. Launch Music Player and allow audio access. The app needs this permission to list and play songs on your device.
 
-1. Open the repository's **Actions** tab and select **Build Android APK**.
-2. Open the latest successful run.
-3. Download the `music-player-debug-apk` artifact.
-4. Extract it, open `app-debug.apk` on your Android phone, and allow installs from that source if Android asks.
+The APK artifact is available for 14 days after each build. Pushes to `main` create a fresh build automatically.
 
-You can also run the workflow manually from **Actions → Build Android APK → Run workflow**.
+## Features
+
+- Scans Android's audio library for MP3 and other audio formats that Android indexes.
+- Refreshes on launch and when the app returns to the foreground. It also listens for Android media-library changes while open, so newly indexed songs appear automatically. Use the refresh button if a file has not appeared yet.
+- Browse **Tracks**, **Playlists**, **Favorites**, and **Activity**. Activity includes recently played, most played, and recently added tracks.
+- Create and edit playlists. Select multiple playlists and choose **Play combined** to play their songs in one queue.
+- Saves playlists, favorites, play counts, and recent-play history on the phone. Music files are not uploaded.
 
 ## Run from source
 
-Install Flutter with Android support, then run:
+Install Flutter with Android support. Generate the Android project, copy the Kotlin bridge from `tool/android/MainActivity.kt` over the generated `android/app/src/main/kotlin/com/example/music_player/MainActivity.kt`, and add these permissions just above `<application>` in `android/app/src/main/AndroidManifest.xml`:
+
+```xml
+<uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+```
+
+Then run:
 
 ```sh
 flutter create --platforms=android --project-name music_player .
@@ -23,4 +36,4 @@ flutter pub get
 flutter run
 ```
 
-The app reads audio only after you select it in the Android system picker. It does not upload or scan your music library.
+The GitHub Actions workflow performs these Android setup steps and builds the installable APK for you.
