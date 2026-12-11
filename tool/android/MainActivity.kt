@@ -2,6 +2,7 @@ package com.example.music_player
 
 import android.Manifest
 import android.database.ContentObserver
+import android.graphics.BitmapFactory
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
@@ -13,6 +14,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 
 class MainActivity : FlutterActivity() {
     private val methodChannelName = "music_player/library"
@@ -34,6 +36,10 @@ class MainActivity : FlutterActivity() {
                         } else {
                             result.success(scanTracks())
                         }
+                    }
+                    "loadArtwork" -> {
+                        val albumId = call.argument<String>("albumId")?.toLongOrNull()
+                        result.success(if (albumId == null) null else loadArtwork(albumId))
                     }
                     else -> result.notImplemented()
                 }
@@ -114,6 +120,7 @@ class MainActivity : FlutterActivity() {
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATA,
             MediaStore.Audio.Media.DATE_ADDED,
@@ -136,6 +143,7 @@ class MainActivity : FlutterActivity() {
             val titleColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val albumIdColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             val durationColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val pathColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
             val dateAddedColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
@@ -151,6 +159,7 @@ class MainActivity : FlutterActivity() {
                         "title" to (it.getString(titleColumn) ?: ""),
                         "artist" to (it.getString(artistColumn) ?: "Unknown artist"),
                         "album" to (it.getString(albumColumn) ?: "Unknown album"),
+                        "albumId" to it.getLong(albumIdColumn).toString(),
                         "durationMs" to it.getLong(durationColumn),
                         "path" to path,
                         "dateAddedMs" to it.getLong(dateAddedColumn) * 1000L,
@@ -160,6 +169,21 @@ class MainActivity : FlutterActivity() {
             }
         }
         return tracks
+    }
+
+    private fun loadArtwork(albumId: Long): ByteArray? {
+        val artworkUri = Uri.parse("content://media/external/audio/albumart/" + albumId)
+        return contentResolver.openInputStream(artworkUri)?.use { stream ->
+            val source = stream.readBytes()
+            val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+            val bitmap = BitmapFactory.decodeByteArray(source, 0, source.size, options)
+                ?: return@use source
+            ByteArrayOutputStream().use { output ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 84, output)
+                bitmap.recycle()
+                output.toByteArray()
+            }
+        }
     }
 
     override fun onDestroy() {
