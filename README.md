@@ -21,7 +21,13 @@ The APK artifact is available for 14 days after each build. Pushes to `main` cre
 
 ## Run from source
 
-Install Flutter with Android support. Generate the Android project, copy the Kotlin bridge from `tool/android/MainActivity.kt` over the generated `android/app/src/main/kotlin/com/example/music_player/MainActivity.kt`, and add these permissions just above `<application>` in `android/app/src/main/AndroidManifest.xml`:
+Install Flutter with Android support and generate the Android project:
+
+```sh
+flutter create --platforms=android --project-name music_player .
+```
+
+Copy the Kotlin bridge from `tool/android/MainActivity.kt` over the generated `android/app/src/main/kotlin/com/example/music_player/MainActivity.kt`, and add these permissions just above `<application>` in `android/app/src/main/AndroidManifest.xml`:
 
 ```xml
 <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -31,7 +37,6 @@ Install Flutter with Android support. Generate the Android project, copy the Kot
 Then run:
 
 ```sh
-flutter create --platforms=android --project-name music_player .
 flutter pub get
 flutter run
 ```
