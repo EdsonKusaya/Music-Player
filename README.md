@@ -18,6 +18,10 @@ The APK artifact is available for 14 days after each build. Pushes to `main` cre
 - Browse **Tracks**, **Playlists**, **Favorites**, and **Activity**. Activity includes recently played, most played, and recently added tracks.
 - Create and edit playlists. Select multiple playlists and choose **Play combined** to play their songs in one queue.
 - Saves playlists, favorites, play counts, and recent-play history on the phone. Music files are not uploaded.
+- Shows embedded album artwork beside tracks and in the Now playing view.
+- Search filters songs by title, artist, and album, and filters playlists by name.
+- Now playing includes a seek bar with elapsed and remaining time, shuffle, repeat off/all/one, queue selection, and a sleep timer.
+- Sound settings include the Android device equalizer with presets and frequency sliders, loudness enhancement, player volume, playback speed, and skip silence. Local tracks are played from their original files without app-level re-encoding.
 
 ## Run from source
 
