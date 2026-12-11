@@ -140,27 +140,27 @@ class _SongCreationScreenState extends State<SongCreationScreen> {
   }
 
   Future<void> _configureKey() async {
-    final controller = TextEditingController(text: _apiKey ?? '');
+    var enteredKey = _apiKey ?? '';
     final result = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Connect Gemini music'),
-        content: TextField(
-          controller: controller,
+        content: TextFormField(
+          initialValue: enteredKey,
           obscureText: true,
           autocorrect: false,
           enableSuggestions: false,
+          onChanged: (value) => enteredKey = value,
           decoration: const InputDecoration(labelText: 'Google AI Studio API key'),
         ),
         actions: [
           if (_apiKey != null)
             TextButton(onPressed: () => Navigator.pop(dialogContext, 'remove'), child: const Text('Remove key')),
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Save on this phone')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, enteredKey.trim()), child: const Text('Save on this phone')),
         ],
       ),
     );
-    controller.dispose();
     if (result == 'remove') {
       await _secureStorage.delete(key: _apiKeyStorage);
       if (mounted) setState(() => _apiKey = null);
