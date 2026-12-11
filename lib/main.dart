@@ -75,12 +75,11 @@ class _PlayerPageState extends State<PlayerPage> {
       _message = null;
     });
     try {
-      final selection = await FilePicker.platform.pickFiles(
+      final selection = await FilePicker.pickFiles(
         type: FileType.audio,
-        allowMultiple: true,
       );
-      if (selection == null) return;
-      final added = selection.files
+      if (selection.isEmpty) return;
+      final added = selection
           .where((file) => file.path != null)
           .map((file) => Track(file.path!, file.name))
           .toList();
