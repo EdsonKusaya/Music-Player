@@ -2,6 +2,7 @@ package com.example.music_player
 
 import android.Manifest
 import android.database.ContentObserver
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.content.pm.PackageManager
 import android.database.Cursor
