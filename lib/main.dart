@@ -90,11 +90,10 @@ class _PlayerPageState extends State<PlayerPage> {
       }
       final wasEmpty = _tracks.isEmpty;
       setState(() => _tracks.addAll(added));
-      await _player.setAudioSources(
-        _tracks.map((track) => AudioSource.uri(Uri.file(track.path))).toList(),
-        initialIndex: wasEmpty ? 0 : _currentIndex,
-      );
-      if (wasEmpty) await _player.pause();
+      if (wasEmpty) {
+        await _player.setAudioSource(AudioSource.uri(Uri.file(_tracks.first.path)));
+        await _player.pause();
+      }
     } catch (_) {
       if (mounted) setState(() => _message = 'Could not load those tracks. Try another audio file.');
     } finally {
@@ -105,7 +104,8 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _playTrack(int index) async {
     if (_tracks.isEmpty) return;
     try {
-      await _player.seek(Duration.zero, index: index);
+      await _player.setAudioSource(AudioSource.uri(Uri.file(_tracks[index].path)));
+      setState(() => _currentIndex = index);
       await _player.play();
     } catch (_) {
       if (mounted) setState(() => _message = 'This track could not be played.');
