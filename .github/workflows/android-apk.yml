@@ -42,6 +42,7 @@ jobs:
               permission_name = permission.split('android:name="', 1)[1].split('"', 1)[0]
               if permission_name not in content:
                   content = content.replace("<application", permission + chr(10) + "    <application", 1)
+          content = content.replace("<application", '<application android:allowBackup="false"', 1)
           manifest.write_text(content)
           PY
       - name: Set Android compile SDK
