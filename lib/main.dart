@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models/track.dart';
 import 'song_creation_screen.dart';
+import 'dj_booth_screen.dart';
 
 void main() => runApp(const MusicPlayerApp());
 
@@ -500,6 +501,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         onOpenSettings: _openSettings,
         onVolume: _setVolume,
       ),
+    ));
+  }
+
+  Future<void> _openDjBooth() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => DjBoothScreen(tracks: List<Track>.unmodifiable(_tracks)),
     ));
   }
 
@@ -1163,6 +1170,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               onPressed: _loading ? null : () => _scanLibrary(),
               icon: const Icon(Icons.refresh_rounded),
             ),
+          IconButton(
+            tooltip: 'Open DJ booth',
+            onPressed: _openDjBooth,
+            icon: const Icon(Icons.album_rounded),
+          ),
           IconButton(
             tooltip: 'Sound settings',
             onPressed: _openSettings,
