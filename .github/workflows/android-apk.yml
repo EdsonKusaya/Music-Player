@@ -37,12 +37,30 @@ jobs:
               '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
               '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
               '    <uses-permission android:name="android.permission.INTERNET" />',
+              '    <uses-permission android:name="android.permission.WAKE_LOCK" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
           ]
           for permission in permissions:
               permission_name = permission.split('android:name="', 1)[1].split('"', 1)[0]
               if permission_name not in content:
                   content = content.replace("<application", permission + chr(10) + "    <application", 1)
           content = content.replace("<application", '<application android:allowBackup="false"', 1)
+          media_service = """    <service android:name="com.ryanheise.audioservice.AudioService"
+                         android:foregroundServiceType="mediaPlayback"
+                         android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.media.browse.MediaBrowserService" />
+                      </intent-filter>
+                  </service>
+                  <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+                            android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MEDIA_BUTTON" />
+                      </intent-filter>
+                  </receiver>"""
+          if "com.ryanheise.audioservice.AudioService" not in content:
+              content = content.replace("    </application>", media_service + chr(10) + "    </application>", 1)
           manifest.write_text(content)
           PY
       - name: Set Android compile SDK
