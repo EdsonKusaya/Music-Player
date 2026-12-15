@@ -32,6 +32,7 @@ jobs:
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           content = manifest.read_text()
+          content = content.replace('android:label="music_player"', 'android:label="Cadence"')
           permissions = [
               '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />',
               '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
@@ -62,6 +63,18 @@ jobs:
           if "com.ryanheise.audioservice.AudioService" not in content:
               content = content.replace("    </application>", media_service + chr(10) + "    </application>", 1)
           manifest.write_text(content)
+
+          resources = Path("android/app/src/main/res")
+          icon_files = {
+              "drawable/cadence_icon_foreground.xml": "tool/android/cadence_icon_foreground.xml",
+              "mipmap-anydpi/ic_launcher.xml": "tool/android/cadence_icon.xml",
+              "mipmap-anydpi-v26/ic_launcher.xml": "tool/android/cadence_icon_adaptive.xml",
+              "values/cadence_icon_colors.xml": "tool/android/cadence_icon_colors.xml",
+          }
+          for destination, source_path in icon_files.items():
+              target = resources / destination
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_text(Path(source_path).read_text())
           PY
       - name: Set Android compile SDK
         run: |
