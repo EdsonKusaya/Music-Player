@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
@@ -10,15 +11,43 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'models/track.dart';
 import 'song_creation_screen.dart';
 import 'dj_booth_screen.dart';
+import 'song_finder_screen.dart';
+import 'cadence_audio_handler.dart';
 
-void main() => runApp(const MusicPlayerApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final equalizer = AndroidEqualizer();
+  final loudnessEnhancer = AndroidLoudnessEnhancer();
+  final player = AudioPlayer(
+    audioPipeline: AudioPipeline(androidAudioEffects: [equalizer, loudnessEnhancer]),
+  );
+  await AudioService.init(
+    builder: () => CadenceAudioHandler(player),
+    config: const AudioServiceConfig(
+      androidNotificationChannelId: 'com.cadence.music_player.audio',
+      androidNotificationChannelName: 'Cadence music playback',
+      androidNotificationChannelDescription: 'Playback controls for music in Cadence',
+      androidNotificationOngoing: true,
+    ),
+  );
+  runApp(MusicPlayerApp(player: player, equalizer: equalizer, loudnessEnhancer: loudnessEnhancer));
+}
 
 const _libraryChannel = MethodChannel('music_player/library');
 const _changeChannel = EventChannel('music_player/library_changes');
 const _accent = Color(0xFFF59E0B);
 
 class MusicPlayerApp extends StatelessWidget {
-  const MusicPlayerApp({super.key});
+  const MusicPlayerApp({
+    required this.player,
+    required this.equalizer,
+    required this.loudnessEnhancer,
+    super.key,
+  });
+
+  final AudioPlayer player;
+  final AndroidEqualizer equalizer;
+  final AndroidLoudnessEnhancer loudnessEnhancer;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -71,7 +100,7 @@ class MusicPlayerApp extends StatelessWidget {
             displayColor: const Color(0xFFF4F3EE),
           ),
         ),
-        home: const PlayerPage(),
+        home: PlayerPage(player: player, equalizer: equalizer, loudnessEnhancer: loudnessEnhancer),
       );
 }
 
@@ -102,20 +131,20 @@ class MusicPlaylist {
 }
 
 class PlayerPage extends StatefulWidget {
-  const PlayerPage({super.key});
+  const PlayerPage({required this.player, required this.equalizer, required this.loudnessEnhancer, super.key});
+
+  final AudioPlayer player;
+  final AndroidEqualizer equalizer;
+  final AndroidLoudnessEnhancer loudnessEnhancer;
 
   @override
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
 class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
-  final AndroidEqualizer _equalizer = AndroidEqualizer();
-  final AndroidLoudnessEnhancer _loudnessEnhancer = AndroidLoudnessEnhancer();
-  late final AudioPlayer _player = AudioPlayer(
-    audioPipeline: AudioPipeline(
-      androidAudioEffects: [_equalizer, _loudnessEnhancer],
-    ),
-  );
+  AudioPlayer get _player => widget.player;
+  AndroidEqualizer get _equalizer => widget.equalizer;
+  AndroidLoudnessEnhancer get _loudnessEnhancer => widget.loudnessEnhancer;
   final List<Track> _tracks = [];
   final List<Track> _createdTracks = [];
   final List<MusicPlaylist> _playlists = [];
@@ -504,6 +533,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     ));
   }
 
+  Future<void> _openSongFinder() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => const SongFinderScreen(),
+    ));
+  }
+
   Future<void> _openDjBooth() async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => DjBoothScreen(tracks: List<Track>.unmodifiable(_tracks)),
@@ -547,7 +582,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _message = null;
       });
       final source = ConcatenatingAudioSource(
-        children: _queue.map((track) => AudioSource.uri(Uri.file(track.path))).toList(),
+        children: _queue.map((track) => AudioSource.uri(
+          Uri.file(track.path),
+          tag: MediaItem(
+            id: track.id,
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            duration: track.durationMs > 0 ? Duration(milliseconds: track.durationMs) : null,
+          ),
+        )).toList(),
       );
       await _player.setAudioSource(source, initialIndex: safeIndex);
       await _prepareSoundSettings();
@@ -1170,6 +1214,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               onPressed: _loading ? null : () => _scanLibrary(),
               icon: const Icon(Icons.refresh_rounded),
             ),
+          IconButton(
+            tooltip: 'Identify a song',
+            onPressed: _openSongFinder,
+            icon: const Icon(Icons.graphic_eq_rounded),
+          ),
           IconButton(
             tooltip: 'Open DJ booth',
             onPressed: _openDjBooth,
