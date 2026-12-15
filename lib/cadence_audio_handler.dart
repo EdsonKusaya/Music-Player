@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -26,7 +28,7 @@ class CadenceAudioHandler extends BaseAudioHandler with SeekHandler {
         .toList();
     queue.add(items);
     final currentIndex = state.currentIndex;
-    if (currentIndex >= 0 && currentIndex < items.length) {
+    if (currentIndex != null && currentIndex >= 0 && currentIndex < items.length) {
       mediaItem.add(items[currentIndex]);
     }
   }
