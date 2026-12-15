@@ -164,38 +164,43 @@ class _SongFinderScreenState extends State<SongFinderScreen> {
   Future<Map<String, dynamic>?> _recognize(String path) async {
     final token = _tokenController.text.trim().isEmpty ? _audDTestToken : _tokenController.text.trim();
     final boundary = 'CadenceForm${DateTime.now().microsecondsSinceEpoch}';
-    final request = await HttpClient().postUrl(Uri.parse('https://api.audd.io/'));
-    request.headers.set(HttpHeaders.contentTypeHeader, 'multipart/form-data; boundary=$boundary');
+    final client = HttpClient();
+    try {
+      final request = await client.postUrl(Uri.parse('https://api.audd.io/'));
+      request.headers.set(HttpHeaders.contentTypeHeader, 'multipart/form-data; boundary=$boundary');
 
-    void addField(String name, String value) {
-      request.write('--$boundary\r\n');
-      request.write('Content-Disposition: form-data; name="$name"\r\n\r\n');
-      request.write('$value\r\n');
-    }
+      void addField(String name, String value) {
+        request.write('--$boundary\\r\\n');
+        request.write('Content-Disposition: form-data; name="$name"\\r\\n\\r\\n');
+        request.write('$value\\r\\n');
+      }
 
-    addField('api_token', token);
-    addField('return', 'apple_music,spotify');
-    final audioFile = File(path);
-    request.write('--$boundary\r\n');
-    request.write('Content-Disposition: form-data; name="file"; filename="cadence-sample.wav"\r\n');
-    request.write('Content-Type: audio/wav\r\n\r\n');
-    request.add(await audioFile.readAsBytes());
-    request.write('\r\n--$boundary--\r\n');
+      addField('api_token', token);
+      addField('return', 'apple_music,spotify');
+      final audioFile = File(path);
+      request.write('--$boundary\\r\\n');
+      request.write('Content-Disposition: form-data; name="file"; filename="cadence-sample.wav"\\r\\n');
+      request.write('Content-Type: audio/wav\\r\\n\\r\\n');
+      request.add(await audioFile.readAsBytes());
+      request.write('\\r\\n--$boundary--\\r\\n');
 
-    final response = await request.close().timeout(const Duration(seconds: 30));
-    final body = await utf8.decoder.bind(response).join().timeout(const Duration(seconds: 30));
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError('AudD returned an error (${response.statusCode}). Try again in a moment.');
+      final response = await request.close().timeout(const Duration(seconds: 30));
+      final body = await utf8.decoder.bind(response).join().timeout(const Duration(seconds: 30));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw StateError('AudD returned an error (${response.statusCode}). Try again in a moment.');
+      }
+      final payload = jsonDecode(body) as Map<String, dynamic>;
+      if (payload['status'] != 'success') {
+        final error = payload['error'];
+        final errorText = error is Map<String, dynamic> ? error['error_message'] : null;
+        if (errorText is String && errorText.isNotEmpty) throw StateError(errorText);
+        throw StateError('AudD could not process this recording. Check your token and try again.');
+      }
+      final result = payload['result'];
+      return result is Map<String, dynamic> ? result : null;
+    } finally {
+      client.close(force: true);
     }
-    final payload = jsonDecode(body) as Map<String, dynamic>;
-    if (payload['status'] != 'success') {
-      final error = payload['error'];
-      final errorText = error is Map<String, dynamic> ? error['error_message'] : null;
-      if (errorText is String && errorText.isNotEmpty) throw StateError(errorText);
-      throw StateError('AudD could not process this recording. Check your token and try again.');
-    }
-    final result = payload['result'];
-    return result is Map<String, dynamic> ? result : null;
   }
 
   Widget _resultCard() {
