@@ -13,6 +13,7 @@ import 'song_creation_screen.dart';
 import 'dj_booth_screen.dart';
 import 'song_finder_screen.dart';
 import 'cadence_audio_handler.dart';
+import 'cadence_logo.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1176,15 +1177,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               )
             : Row(
                 children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: const Color(0x1FF59E0B),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.graphic_eq_rounded, color: _accent, size: 21),
-                  ),
+                  const CadenceLogo(size: 36),
                   const SizedBox(width: 10),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
