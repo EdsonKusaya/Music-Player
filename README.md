@@ -20,7 +20,8 @@ The APK artifact is available for 14 days after each build. Pushes to `main` cre
 - Saves playlists, favorites, play counts, and recent-play history on the phone. Music files are not uploaded.
 - Shows embedded album artwork beside tracks and in the Now playing view.
 - Search filters songs by title, artist, and album, and filters playlists by name.
-- Now playing includes a seek bar with elapsed and remaining time, shuffle, repeat off/all/one, queue selection, and a sleep timer.
+- Now playing includes a seek bar with elapsed and remaining time, shuffle, repeat off/all/one, queue selection, and a sleep timer. Playback also appears in Android media notifications and on the lock screen with track details and playback controls.
+- Identify nearby music by recording a short microphone sample and matching it through AudD. The shared test token supports up to 10 lookups per day; an optional personal AudD API token can be saved in encrypted storage. Audio samples are sent to AudD only when the user starts identification.
 - Sound settings include the Android device equalizer with presets and frequency sliders, loudness enhancement, player volume, playback speed, and skip silence. Local tracks are played from their original files without app-level re-encoding.
 - The **Create** area can generate full songs or 30-second previews with Google Gemini Lyria 3.5. Enter your Google AI Studio API key on your phone; it is stored in Android encrypted storage and never committed to this repository. Google currently lists these generations at $0.08 for a full song and $0.04 for a preview; confirm the live price before use in the [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing).
 - Write and save lyric drafts, pair them with a track from your library, record vocals, adjust backing and vocal levels, and mix them into a high-quality MP3 saved in **My creations**. Headphones help prevent the backing track from bleeding into the microphone.
@@ -49,4 +50,4 @@ flutter pub get
 flutter run
 ```
 
-The GitHub Actions workflow sets Android min SDK 24 for the audio-recording and mixing libraries, applies the permissions above, and builds the installable APK for you.
+The GitHub Actions workflow sets Android min SDK 24 for the audio-recording and mixing libraries, applies the permissions above, configures the Android media playback service, and builds the installable APK for you.
